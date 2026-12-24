@@ -127,7 +127,11 @@ def cmd_doctor(args) -> int:
                                                                          else "xdg-open missing (xdg-utils)"))
     d = _discord_installs()
     line(None, "Discord app: " + (", ".join(d) if d else "not found (not needed: Link Discord signs in through the browser)"))
-    line(None, "Not on Linux yet: Omega Voice, Squad Link (F8/F9) and live paint. The loader shows them as off.")
+    from . import voice
+    off = voice.unavailable_reason(game)
+    proton = steamfind.find_proton(game) if game and not off else None
+    line(None if off else True, f"Proximity Chat: {off}" if off else f"Proximity Chat: Omega Voice runs under {proton.parent.name}")
+    line(None, "Not on Linux yet: Squad Link (F8/F9) and live paint. The loader shows them as off.")
     print("\nAll set." if ok else "\nFix the items marked FIX, then run omega-linux doctor again.")
     return 0 if ok else 1
 

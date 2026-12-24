@@ -1,5 +1,5 @@
 Name:           omega-linux
-Version:        0.2.0
+Version:        0.3.0
 Release:        1%{?dist}
 Packager:       Void Warden Bob
 Summary:        Run the Kill Team Omega mod loader for Space Marine 2 on Linux
@@ -48,5 +48,8 @@ install -Dm644 packaging/rpm/omega-loader.svg %{buildroot}%{_datadir}/icons/hico
 %{_datadir}/icons/hicolor/scalable/apps/omega-loader.svg
 
 %changelog
+* Thu Dec 24 2026 Void Warden Bob - 0.3.0-1
+- Proximity Chat: Omega Voice under the game's Proton, through a small Windows go-between
+
 * Thu Dec 24 2026 Void Warden Bob - 0.2.0-1
 - First RPM: Fedora's python3.14 and uv; Flatpak support in the same code

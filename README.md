@@ -21,12 +21,13 @@ it), then runs that code on Linux's own Python with a small compatibility layer 
 | Launch through Steam (`steam -applaunch 2183900 ...`; a `steam://` link in the Flatpak), "in game" detection, backup on exit | yes |
 | Link Discord (opens your browser), Omega Operations, squads, archive | yes |
 | Notifications, clipboard, "Open mods folder" | yes (notify-send, wl-copy / xclip, xdg-open) |
-| **Omega Voice** (OmegaVoice.exe) | not yet: shown as "isn't on Linux yet" |
+| **Proximity Chat** (Omega Voice): calls, squad codes, microphone, Steam Audio | yes, under the game's Proton (RPM and source installs; not in the Flatpak yet) |
+| Proximity Chat positions in game, joining the barge's chat by itself | not tested yet (positions); not yet (barge, it follows live paint) |
 | **Squad Link** F8 / F9 (a Windows PowerShell script) | not yet: switched off |
 | **Live paint** on the Battle Barge | not yet: the game launches without it |
 
-Those three drive the game's window with Windows key presses, Windows' screen reader and Windows named pipes, so they have to run
-on the game's side of Proton. That is the next step (see *Roadmap*).
+Squad Link and live paint drive the game's window with Windows key presses and Windows' screen reader, so they have to run on
+the game's side of Proton (see *Roadmap*).
 
 Easy Anti-Cheat stays on: the game is launched by Steam exactly as on Windows, and nothing here touches the game's memory.
 
@@ -87,7 +88,7 @@ flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakr
    the GTK window needs:
 
    ```bash
-   sudo dnf install ~/Downloads/omega-linux-0.2.0-1.fc45.noarch.rpm
+   sudo dnf install ~/Downloads/omega-linux-0.3.0-1.fc45.noarch.rpm
    ```
 
 2. Open **Omega Loader** from your applications menu. The first start sets up the loader's Python packages for your user
@@ -161,6 +162,8 @@ that is `~/.var/app/io.github.Watch_Fortress_Jericho_Deathguard.OmegaLoader/data
 
 - `OMEGA_STEAM_ROOT=/path/to/Steam`: use this Steam folder instead of searching.
 - `OMEGA_GUI=qt`: use Qt for the window instead of GTK (the installer switches to Qt by itself if GTK's bindings won't build).
+- `OMEGA_PROTON=/path/to/Proton`: run Omega Voice with this Proton instead of the one Steam uses for the game.
+- `OMEGA_VOICE_DEBUG=1`: write every message between the loader and Omega Voice to `voice-debug.log` (sign-in values hidden).
 - `JERICHO_DEBUG=1`: the loader's own switch for web developer tools in its window.
 
 ## How it works
@@ -174,6 +177,16 @@ the registry's Steam folder, `steam.exe`, `tasklist`, window handles, the clipbo
 single-instance mutex and the WebView2 window. The loader's page checks for WebView2 before it connects, so the runner serves a
 copy of the page with one line in front of `bridge.js` that declares that object. The author's files are left as they are.
 
+**Proximity Chat.** The loader runs `OmegaVoice.exe` and talks to it over a Windows named pipe, one JSON line per request. A
+native Linux program can't open a pipe inside Wine, so `omega_linux/voice.py` starts a small Windows go-between,
+`omega_linux/win/omega-voice-pipe.exe` (source beside it; `build.sh` rebuilds it with Zig's C compiler, so no Windows toolchain
+is needed), with the same Proton Steam uses for Space Marine 2, in the game's own prefix. That way Omega Voice sees the game's
+process and its `LOCALAPPDATA\Saber`, as on Windows. The go-between starts Omega Voice, opens its pipe and passes the lines
+to and from the loader over a local socket. Omega Voice's own files (settings, Steam Audio, radio sounds) end up in the
+prefix's `AppData/Local/OmegaVoice`. Two Linux-side adjustments: when no microphone was chosen, or a "Monitor of ..." output
+was (Wine lists those as microphones), it picks PipeWire's default mic; and small-capital letters in your name (ᴠᴏɪᴅ) are
+sent as ordinary capitals, because with them the voice server refuses the sign-in.
+
 ## Troubleshooting
 
 - **Blank window:** the runner already sets `WEBKIT_DISABLE_DMABUF_RENDERER=1`. If it still happens, try `OMEGA_GUI=qt`.
@@ -182,12 +195,18 @@ copy of the page with one line in front of `bridge.js` that declares that object
 - **Logs:** `LocalAppData/Jacks Kill Team Omega Mod Loader/loader.log` under the folder in *Where things go*, plus the terminal output.
 - **Steam asks about custom arguments (Flatpak):** expected; see the Flatpak section. Click **Continue**.
 - **Flatpak: "Game not found":** your Steam library is somewhere the Flatpak can't see; add it with `flatpak override` (Flatpak section).
+- **Proximity Chat: nobody hears you, the mic meter stays still:** under *Sound and microphone*, pick your headset's
+  microphone, not an entry called "Monitor of ...".
+- **Proximity Chat stays at "Connecting to the voice server":** run with `OMEGA_VOICE_DEBUG=1` and look at `voice-debug.log`
+  under the folder in *Where things go*. `"error":"bad_frame"` there means the voice server refused the sign-in.
+- **Proximity Chat in the Flatpak:** not there yet (it needs Proton, outside the sandbox). Use the RPM or the source install.
 
 ## Roadmap
 
-1. Omega Voice, Squad Link and live paint on the game's side: run them inside the game's Proton prefix (same wineserver as the
-   game, so their key presses and clipboard reach it), with a small bridge back to the native loader.
-2. With the author's source, replace the `.pyc` loading with a proper Linux build of the loader.
+1. Squad Link and live paint on the game's side, the way Proximity Chat already runs: inside the game's Proton prefix (same
+   wineserver as the game, so their key presses and clipboard reach it), with a small bridge back to the native loader.
+2. Proximity Chat in the Flatpak (running Proton from the sandbox through `flatpak-spawn --host`).
+3. With the author's source, replace the `.pyc` loading with a proper Linux build of the loader.
 
 ## Development
 

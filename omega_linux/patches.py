@@ -14,9 +14,10 @@ the Omega / Vanilla switch, the Discord link, missions) runs unchanged.
   os.startfile                              xdg-open
   one loader at a time (named mutex)        a lock file
   WebView2 window                           pywebview on GTK (WebKitGTK), or Qt with OMEGA_GUI=qt
+  OmegaVoice.exe and its named pipe         OmegaVoice.exe under the game's Proton, through win/omega-voice-pipe.exe (voice.py)
 
-Not on Linux yet (they need the game's Windows side, see README): Omega Voice, Squad Link and live paint. They are switched off
-with a clear message instead of failing.
+Not on Linux yet (they need the game's Windows side, see README): Squad Link and live paint. They are switched off with a clear
+message instead of failing.
 """
 from __future__ import annotations
 
@@ -31,7 +32,6 @@ from pathlib import Path
 
 from . import steam as steamfind
 
-VOICE_OFF = "Omega Voice isn't on Linux yet. Everything else in the loader works."
 GAME_EXE_NAME = steamfind.GAME_EXE_RELATIVE[-1]
 
 _game = None            # steamfind.GameInstall or None
@@ -275,15 +275,23 @@ def apply(jericho_pkg_dir: Path) -> None:
         return real_start(*a, **kw)
     webview.start = start
 
-    # Omega Voice runs OmegaVoice.exe and talks to it over a Windows named pipe. Not on Linux yet: say so, don't start it.
-    def voice_start(self):
-        self._status = VOICE_OFF
-        self._running = False
-        try:
-            self.logic.host.mark_dirty()
-        except Exception:
-            pass
-    voice_bridge.VoiceBridge.start = voice_start
+    # Omega Voice: OmegaVoice.exe talks to the loader over a Windows named pipe. Here it runs under the game's Proton, and
+    # voice.connect hands the loader's VoiceBridge a socket to a small go-between beside it that opens that pipe.
+    from . import voice
+    off = voice.unavailable_reason(_game)
+    if off:
+        def voice_start(self):
+            self._status = off
+            self._running = False
+            try:
+                self.logic.host.mark_dirty()
+            except Exception:
+                pass
+        voice_bridge.VoiceBridge.start = voice_start
+    else:
+        def voice_connect(self, exe):
+            self._process, self._pipe = voice.connect(exe, _game, log=log)
+        voice_bridge.VoiceBridge._connect = voice_connect
 
     # Live paint drives the game window with Windows key presses and the Windows clipboard from inside this process. Not on
     # Linux yet: Launch goes ahead without it (as it does on Windows when 0_LP_LIVE.pak is switched off).

@@ -1,4 +1,5 @@
 """Tests that need neither the game nor the loader: Steam discovery, the bundle reader, the process check, the page shim."""
+import json
 import marshal
 import os
 import struct
@@ -12,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from omega_linux import extract, patches, runner, steam  # noqa: E402
+from omega_linux import extract, patches, runner, steam, voice  # noqa: E402
 
 EXE = "Warhammer 40000 Space Marine 2 - Retail.exe"
 
@@ -225,3 +226,122 @@ def test_home_follows_xdg_data_home(monkeypatch, tmp_path):
     assert runner.home() == tmp_path / "data" / "omega-linux"
     monkeypatch.setenv("OMEGA_LINUX_HOME", str(tmp_path / "x"))
     assert runner.home() == tmp_path / "x"
+
+
+# --- Omega Voice -----------------------------------------------------------------------------------------------------------
+
+def write_config_vdf(root: Path, mapping: dict) -> None:
+    (root / "config").mkdir(parents=True, exist_ok=True)
+    body = "".join(f'\t\t\t\t\t"{app}"\n\t\t\t\t\t{{\n\t\t\t\t\t\t"name"\t\t"{name}"\n\t\t\t\t\t\t"config"\t\t""\n'
+                   f'\t\t\t\t\t\t"priority"\t\t"250"\n\t\t\t\t\t}}\n' for app, name in mapping.items())
+    (root / "config" / "config.vdf").write_text(
+        '"InstallConfigStore"\n{\n\t"Software"\n\t{\n\t\t"Valve"\n\t\t{\n\t\t\t"Steam"\n\t\t\t{\n'
+        f'\t\t\t\t"CompatToolMapping"\n\t\t\t\t{{\n{body}\t\t\t\t}}\n\t\t\t}}\n\t\t}}\n\t}}\n}}\n')
+
+
+def make_tool(root: Path, folder: str, name: str) -> Path:
+    d = root / "compatibilitytools.d" / folder
+    d.mkdir(parents=True)
+    (d / "compatibilitytool.vdf").write_text(
+        f'"compatibilitytools"\n{{\n  "compat_tools"\n  {{\n    "{name}" // Internal name of this tool\n    {{\n'
+        '      "install_path" "."\n      "display_name" "x"\n    }\n  }\n}\n')
+    (d / "proton").write_text("#!/bin/sh\n")
+    return d
+
+
+def test_proton_follows_the_games_compatibility_setting(home, monkeypatch):
+    monkeypatch.delenv("OMEGA_PROTON", raising=False)
+    root = make_steam(home)
+    ge = make_tool(root, "GE-Proton11-15", "GE-Proton11-15-x86_64")
+    make_tool(root, "GE-Proton11-16", "GE-Proton11-16-x86_64")
+    for name in ("Proton 9.0 (Beta)", "Proton - Experimental"):
+        (root / "steamapps/common" / name).mkdir(parents=True)
+        (root / "steamapps/common" / name / "proton").write_text("#!/bin/sh\n")
+    write_config_vdf(root, {"2183900": "GE-Proton11-15-x86_64", "0": "proton_experimental"})
+    game = steam.find_game()
+    assert steam.find_proton(game) == (ge / "proton").resolve()
+    write_config_vdf(root, {"0": "proton_experimental"})                 # no setting for the game: Steam's default
+    assert steam.find_proton(game).parent.name == "Proton - Experimental"
+    write_config_vdf(root, {"2183900": "proton_9"})
+    assert steam.find_proton(game).parent.name == "Proton 9.0 (Beta)"
+
+
+def test_small_capitals_become_plain_letters():
+    assert voice.plain_letters("ᴠᴏɪᴅ ᴡᴀʀᴅᴇɴ ʙᴏʙ ●●●") == "VOID WARDEN BOB ●●●"
+    assert voice.plain_letters("Vöid Wärden") == "Vöid Wärden"
+    sent = voice._plain_name_in('{"name": "ʙᴏʙ", "cmd": "set_name", "id": 1}\n'.encode())
+    assert json.loads(sent) == {"name": "BOB", "cmd": "set_name", "id": 1}
+    other = b'{"cmd": "state", "id": 2}\n'
+    assert voice._plain_name_in(other) == other
+
+
+def test_microphone_skips_monitors():
+    inputs = ["Microphone (Monitor of G432 Gaming Headset Analog Stereo)", "Microphone (PulseAudio Input)",
+              "Microphone (Acer A610 Mono)", "Microphone (G432 Gaming Headset Mono)"]
+    assert voice.pick_microphone(inputs, "G432 Gaming Headset Mono") == "Microphone (G432 Gaming Headset Mono)"
+    assert voice.pick_microphone(inputs, None) == "Microphone (Acer A610 Mono)"
+    assert voice.pick_speakers(["Speakers (PulseAudio Output)", "Speakers (G432 Gaming Headset Analog Stereo)"],
+                               "G432 Gaming Headset Analog Stereo") == "Speakers (G432 Gaming Headset Analog Stereo)"
+
+
+FAKE_PROTON = r'''#!{python}
+# Stands in for `proton run omega-voice-pipe.exe <port> <token> <exe>`: connects back like the go-between and answers
+# like Omega Voice (one JSON line per request).
+import json, socket, sys
+port, token = int(sys.argv[3]), sys.argv[4]
+s = socket.create_connection(("127.0.0.1", port))
+s.sendall(token.encode() + b"\nOK\n")
+state = {{"input": "Microphone (Monitor of G432 Gaming Headset Analog Stereo)", "output": "",
+          "inputs": ["Microphone (Monitor of G432 Gaming Headset Analog Stereo)", "Microphone (G432 Gaming Headset Mono)"],
+          "outputs": ["Speakers (PulseAudio Output)"]}}
+f = s.makefile("rb")
+for line in f:
+    msg = json.loads(line)
+    reply = {{"id": msg.get("id"), "ok": True, "error": ""}}
+    if msg["cmd"] == "state":
+        reply.update(state)
+    elif msg["cmd"] == "set_devices":
+        state["input"], state["output"] = msg["input"], msg["output"]
+    elif msg["cmd"] == "echo":
+        reply["name"] = msg.get("name")
+    s.sendall(json.dumps(reply).encode() + b"\n")
+    if msg["cmd"] == "shutdown":
+        break
+'''
+
+
+def test_voice_connects_through_the_go_between(home, monkeypatch, tmp_path):
+    make_steam(home)
+    game = steam.find_game()
+    game.prefix.mkdir(parents=True)
+    fake = tmp_path / "proton"
+    fake.write_text(FAKE_PROTON.format(python=sys.executable))
+    fake.chmod(0o755)
+    monkeypatch.setenv("OMEGA_PROTON", str(fake))
+    monkeypatch.setattr(voice, "default_description", lambda kind="source": None)
+    monkeypatch.setattr(steam, "in_flatpak", lambda: False)
+    assert voice.unavailable_reason(game) is None
+    notes = []
+    process, pipe = voice.connect(tmp_path / "OmegaVoice.exe", game, log=notes.append)
+    try:
+        assert any("microphone set to Microphone (G432 Gaming Headset Mono)" in n for n in notes)
+        state = voice._request(pipe, {"cmd": "state", "id": 1})
+        assert state["input"] == "Microphone (G432 Gaming Headset Mono)"
+        assert state["output"] == "Speakers (PulseAudio Output)"
+        assert voice._request(pipe, {"cmd": "shutdown", "id": 2})["ok"]
+        assert process.wait(timeout=10) == 0
+    finally:
+        process.kill()
+
+
+def test_voice_says_why_it_cannot_run(home, monkeypatch):
+    monkeypatch.setattr(steam, "in_flatpak", lambda: False)
+    assert "installed in Steam" in voice.unavailable_reason(None)
+    make_steam(home)
+    assert "start Space Marine 2 once" in voice.unavailable_reason(steam.find_game())
+    monkeypatch.setattr(steam, "in_flatpak", lambda: True)
+    assert "Flatpak" in voice.unavailable_reason(steam.find_game())
+
+
+def test_windows_path():
+    assert voice.windows_path(Path("/home/me/a b/OmegaVoice.exe")) == r"Z:\home\me\a b\OmegaVoice.exe"

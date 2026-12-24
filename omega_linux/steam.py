@@ -139,6 +139,73 @@ class GameInstall:
         return None
 
 
+def _compat_mapping(steam_root: Path, app_id: str) -> str | None:
+    """The compatibility tool Steam is set to use for app_id (Properties → Compatibility), else Steam's default ("0")."""
+    try:
+        text = (steam_root / "config" / "config.vdf").read_text(errors="replace")
+    except OSError:
+        return None
+    start = text.find('"CompatToolMapping"')
+    if start < 0:
+        return None
+    block = text[start:]
+    found = {}
+    for app, name in re.findall(r'"(\d+)"\s*\{\s*"name"\s*"([^"]*)"', block):
+        found.setdefault(app, name)
+    return found.get(app_id) or found.get("0") or None
+
+
+def _custom_tools(steam_root: Path) -> dict[str, Path]:
+    """Compatibility tools installed by hand (GE-Proton, CachyOS ...): internal name -> folder."""
+    tools = {}
+    for base in (steam_root / "compatibilitytools.d", Path("/usr/share/steam/compatibilitytools.d")):
+        for vdf in sorted(base.glob("*/compatibilitytool.vdf")):
+            try:
+                text = vdf.read_text(errors="replace")
+            except OSError:
+                continue
+            m = re.search(r'"compat_tools"\s*\{\s*"([^"]+)"', text)
+            path = re.search(r'"install_path"\s*"([^"]*)"', text)
+            folder = vdf.parent / (path.group(1) if path else ".")
+            if m:
+                tools.setdefault(m.group(1), folder.resolve())
+    return tools
+
+
+def _official_proton(steam_root: Path, name: str | None) -> Path | None:
+    """Valve's Proton builds live in a library's steamapps/common. Steam calls them proton_experimental, proton_hotfix,
+    proton_9 ... (or nothing, when the game simply uses Steam's default)."""
+    folders = [d for lib in library_folders(steam_root) for d in (lib / "steamapps" / "common").glob("Proton*")
+               if (d / "proton").is_file()]
+    if name == "proton_experimental":
+        want = [d for d in folders if "Experimental" in d.name]
+    elif name == "proton_hotfix":
+        want = [d for d in folders if "Hotfix" in d.name]
+    elif name and re.fullmatch(r"proton_(\d+)", name):
+        major = name.split("_")[1]
+        want = [d for d in folders if re.match(rf"Proton {major}\b", d.name)]
+    else:
+        want = [d for d in folders if re.match(r"Proton \d", d.name)]
+        want.sort(key=lambda d: [int(x) for x in re.findall(r"\d+", d.name)[:2]])
+        want = want[-1:] or [d for d in folders if "Experimental" in d.name]
+    return want[0] if want else None
+
+
+def find_proton(game: "GameInstall") -> Path | None:
+    """The `proton` script of the build Steam uses for the game, so a helper run with it shares the game's Wine.
+    $OMEGA_PROTON (a Proton folder or its `proton` script) overrides."""
+    if os.environ.get("OMEGA_PROTON"):
+        p = Path(os.environ["OMEGA_PROTON"]).expanduser()
+        p = p / "proton" if p.is_dir() else p
+        return p if p.is_file() else None
+    name = _compat_mapping(game.steam_root, APP_ID)
+    if name and name in (tools := _custom_tools(game.steam_root)):
+        p = tools[name] / "proton"
+        return p if p.is_file() else None
+    folder = _official_proton(game.steam_root, name)
+    return folder / "proton" if folder else None
+
+
 def find_game() -> GameInstall | None:
     for root, kind in find_steam_roots():
         for lib in library_folders(root):
