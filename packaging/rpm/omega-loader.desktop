@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Omega Loader
+Comment=Kill Team Omega mod loader for Space Marine 2
+Exec=omega-linux run
+Icon=omega-loader
+Terminal=false
+Categories=Game;
+StartupWMClass=Omega Loader

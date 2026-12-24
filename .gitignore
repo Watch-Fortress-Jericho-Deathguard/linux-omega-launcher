@@ -2,3 +2,12 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Flatpak build output
+flatpak/build/
+flatpak/repo/
+flatpak/.flatpak-builder/
+*.flatpak
+packaging/rpm/_build/
+packaging/rpm/out/
+flatpak/*.log

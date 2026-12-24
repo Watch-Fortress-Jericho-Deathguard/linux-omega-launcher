@@ -101,6 +101,9 @@ def game_pids(exe_name: str | None = None) -> list[int]:
 
 
 def game_running(exe_name: str | None = None) -> bool:
+    if steamfind.in_flatpak():
+        # The sandbox's /proc holds only its own processes: ask Steam's log instead.
+        return bool(steamfind.steam_says_running(_game.steam_root if _game else None))
     return bool(game_pids(exe_name))
 
 
@@ -112,6 +115,28 @@ def steam_wrapper(cmd: list[str]) -> str:
     from .runner import home
     path = home() / "bin" / "steam"
     body = "#!/bin/sh\nexec %s \"$@\"\n" % " ".join(shlex.quote(c) for c in cmd)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.is_file() or path.read_text() != body:
+        path.write_text(body)
+        path.chmod(0o755)
+    return str(path)
+
+
+def steam_url_wrapper() -> str:
+    """Inside the Flatpak the host's `steam` can't be run, so Launch opens a steam:// link through the desktop portal. This
+    script takes the loader's `-applaunch <id> <args...>` and turns them into that link, so the loader's own launch logic
+    (which keeps the first three parts for a Vanilla launch) runs unchanged."""
+    from .runner import home
+    path = home() / "bin" / "steam-url"
+    body = (f"#!{sys.executable}\n"
+            "import subprocess, sys\n"
+            "sys.path.insert(0, %r)\n"
+            "from omega_linux.steam import steam_url\n"
+            "a = sys.argv[1:]\n"
+            "if a[:1] == ['-applaunch']:\n"
+            "    a = a[1:]\n"
+            "url = steam_url(a[0], a[1:])\n"
+            "sys.exit(subprocess.call(['xdg-open', url]))\n") % str(Path(__file__).resolve().parent.parent)
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.is_file() or path.read_text() != body:
         path.write_text(body)
@@ -159,6 +184,8 @@ def apply(jericho_pkg_dir: Path) -> None:
     def steam_launch_cmd(game_exe, steam_dir=None):
         if os.environ.get("JERICHO_NO_STEAM_LAUNCH") == "1":
             return None
+        if steamfind.in_flatpak():
+            return [steam_url_wrapper(), "-applaunch", logic.STEAM_APP_ID] + list(logic.FAST_WRITE_ARGS)
         cmd = steamfind.steam_command(kind)
         if cmd:
             # The loader keeps the first three parts for a Vanilla launch (steam, -applaunch, the app id), so Steam must be one

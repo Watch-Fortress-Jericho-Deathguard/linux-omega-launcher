@@ -167,6 +167,48 @@ def steam_command(kind: str | None = None) -> list[str] | None:
     return None
 
 
+def in_flatpak() -> bool:
+    """True when omega-linux itself runs inside a Flatpak sandbox (it can't see the host's processes or run its programs)."""
+    return Path("/.flatpak-info").is_file()
+
+
+_STATE_LINE = re.compile(r"AppID (\d+) state changed : (.*)")
+
+
+def steam_says_running(steam_root: Path | None, app_id: str = APP_ID) -> bool | None:
+    """Whether Steam's own log says the game is running: the last "AppID <id> state changed" line in logs/content_log.txt
+    holds "App Running" from launch until the game exits. None when the log can't be read.
+
+    Used inside the Flatpak, where /proc only shows the sandbox's own processes."""
+    if steam_root is None:
+        return None
+    path = Path(steam_root) / "logs" / "content_log.txt"
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            fh.seek(max(0, size - 512 * 1024))
+            text = fh.read().decode("utf-8", "replace")
+    except OSError:
+        return None
+    state = None
+    for line in text.splitlines():
+        m = _STATE_LINE.search(line)
+        if m and m.group(1) == app_id:
+            state = m.group(2)
+    if state is None:
+        return False
+    return "App Running" in state
+
+
+def steam_url(app_id: str, args: list[str]) -> str:
+    """steam://run/<id>//<args>/ : Steam's link for starting a game with launch options."""
+    from urllib.parse import quote
+    if not args:
+        return f"steam://rungameid/{app_id}"
+    return f"steam://run/{app_id}//{quote(' '.join(args), safe='')}/"
+
+
 def _flatpak_installed() -> bool:
     home = _home()
     return any(p.exists() for p in (

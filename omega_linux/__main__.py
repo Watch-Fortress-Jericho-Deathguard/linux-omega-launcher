@@ -86,8 +86,11 @@ def cmd_doctor(args) -> int:
     roots = steamfind.find_steam_roots()
     line(bool(roots), "Steam: " + (", ".join(f"{r} ({k})" for r, k in roots) if roots else
                                     "not found in ~/.steam, ~/.local/share/Steam or the Flatpak. Set OMEGA_STEAM_ROOT."))
-    cmd = steamfind.steam_command(roots[0][1] if roots else None)
-    line(bool(cmd), "Steam command: " + (" ".join(cmd) if cmd else "neither `steam` nor the Flatpak found; Launch uses steam://"))
+    if steamfind.in_flatpak():
+        line(True, "Launch: through a steam:// link (this is the Flatpak); \"in game\" from Steam's own log")
+    else:
+        cmd = steamfind.steam_command(roots[0][1] if roots else None)
+        line(bool(cmd), "Steam command: " + (" ".join(cmd) if cmd else "neither `steam` nor the Flatpak found; Launch uses steam://"))
     game = steamfind.find_game()
     if not game:
         line(False, "Space Marine 2: not found in any Steam library (app 2183900). Install it in Steam first.")
@@ -149,8 +152,81 @@ def cmd_desktop(args) -> int:
     return 0
 
 
+WELCOME = ("Welcome. To finish setting up, choose your copy of the Omega Loader for Windows "
+           "(Omega_Loader.exe or \"Omega Loader.exe\").\n\nIt is unpacked and run on this computer; your copy isn't "
+           "uploaded anywhere.\n\nOmega Loader by Hunt Master Jack. Linux port by Void Warden Bob.")
+
+
+def _pick_qt(start: str) -> str:
+    from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
+    app = QApplication(sys.argv[:1])  # noqa: F841
+    QMessageBox.information(None, "Omega Loader", WELCOME)
+    path, _ = QFileDialog.getOpenFileName(None, "Choose Omega_Loader.exe", start, "Omega Loader (*.exe);;All files (*)")
+    return path
+
+
+def _pick_gtk(start: str) -> str:
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+    msg = Gtk.MessageDialog(message_type=Gtk.MessageType.INFO, buttons=Gtk.ButtonsType.OK, text="Omega Loader")
+    msg.format_secondary_text(WELCOME)
+    msg.run()
+    msg.destroy()
+    dlg = Gtk.FileChooserDialog(title="Choose Omega_Loader.exe", action=Gtk.FileChooserAction.OPEN)
+    dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open", Gtk.ResponseType.OK)
+    filt = Gtk.FileFilter()
+    filt.set_name("Omega Loader (*.exe)")
+    filt.add_pattern("*.exe")
+    dlg.add_filter(filt)
+    if os.path.isdir(start):
+        dlg.set_current_folder(start)
+    path = dlg.get_filename() if dlg.run() == Gtk.ResponseType.OK else ""
+    dlg.destroy()
+    return path or ""
+
+
+def cmd_pick(args) -> int:
+    """Ask for Omega_Loader.exe in a file dialog: Qt (the Flatpak, or a Qt window setup), else GTK. Prints the path."""
+    start = os.environ.get("XDG_DOWNLOAD_DIR") or str(Path.home() / "Downloads")
+    path = ""
+    for picker in (_pick_qt, _pick_gtk):
+        try:
+            path = picker(start)
+            break
+        except ImportError:
+            continue
+    else:
+        print("No Qt or GTK for a file dialog.", file=sys.stderr)
+        return 1
+    if not path:
+        return 1
+    print(path)
+    return 0
+
+
+def _first_run_install() -> bool:
+    """No loader unpacked yet: ask for the .exe (in a separate process, so its Qt app is gone before the loader's window
+    opens) and unpack it. False if the user cancelled or it failed."""
+    import subprocess
+    try:
+        out = subprocess.run([sys.executable, "-m", "omega_linux", "pick"], capture_output=True, text=True,
+                             env=os.environ.copy())
+    except OSError:
+        return False
+    path = out.stdout.strip().splitlines()[-1] if out.returncode == 0 and out.stdout.strip() else ""
+    if not path:
+        return False
+    ns = argparse.Namespace(exe=path)
+    return cmd_install(ns) == 0
+
+
 def cmd_run(args) -> int:
     from .runner import run
+    if bundle_dir() is None and not _first_run_install():
+        print("The Omega Loader isn't set up yet. Run again and choose your Omega_Loader.exe, or: "
+              "omega-linux install /path/to/Omega_Loader.exe", file=sys.stderr)
+        return 1
     gui_file = home() / "gui"
     if "OMEGA_GUI" not in os.environ and gui_file.is_file():
         os.environ["OMEGA_GUI"] = gui_file.read_text().strip() or "gtk"
@@ -165,6 +241,7 @@ def main(argv=None) -> int:
     i.add_argument("exe")
     i.set_defaults(fn=cmd_install)
     sub.add_parser("run", help="open the loader").set_defaults(fn=cmd_run)
+    sub.add_parser("pick", help=argparse.SUPPRESS).set_defaults(fn=cmd_pick)
     sub.add_parser("doctor", help="check Steam, the game, its prefix and saves").set_defaults(fn=cmd_doctor)
     sub.add_parser("desktop", help="add Omega Loader to the applications menu").set_defaults(fn=cmd_desktop)
     sub.add_parser("info", help="the unpacked loader's details, as JSON").set_defaults(

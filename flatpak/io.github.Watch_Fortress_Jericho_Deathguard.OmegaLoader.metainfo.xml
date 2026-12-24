@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.Watch_Fortress_Jericho_Deathguard.OmegaLoader</id>
+  <name>Omega Loader</name>
+  <summary>Kill Team Omega mod loader for Space Marine 2, on Linux</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <developer id="io.github.Watch_Fortress_Jericho_Deathguard"><name>Void Warden Bob (Watch Fortress Jericho)</name></developer>
+  <description>
+    <p>Runs the Omega Loader for Warhammer 40,000: Space Marine 2 on Linux, with the game in Steam and Proton. On first run
+    it asks for your own copy of Omega_Loader.exe; it contains none of the loader's code or the game's files.</p>
+    <p>Omega Loader by Hunt Master Jack. Linux port by Void Warden Bob, with the loader author's permission.</p>
+  </description>
+  <launchable type="desktop-id">io.github.Watch_Fortress_Jericho_Deathguard.OmegaLoader.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="0.2.0" date="2026-12-24"/></releases>
+</component>

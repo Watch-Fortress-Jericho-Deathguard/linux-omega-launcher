@@ -195,3 +195,33 @@ def test_page_shim(tmp_path):
     text = (ui / "bridge.js").read_text()
     assert text.startswith(runner.BRIDGE_SHIM) and text.endswith("{}")
     assert (tmp_path / "ui" / "bridge.js").read_text().startswith("if")          # the original stays as it was
+
+
+def test_steam_says_running_follows_the_last_state_line(tmp_path):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    assert steam.steam_says_running(tmp_path) is None            # no log yet
+    log = logs / "content_log.txt"
+    log.write_text(
+        "[2026-12-24 12:46:26] AppID 2183900 state changed : Fully Installed,\n"
+        "[2026-12-24 12:58:57] AppID 2183900 state changed : Fully Installed,App Running,\n"
+        "[2026-12-24 12:59:00] AppID 440 state changed : Fully Installed,\n")
+    assert steam.steam_says_running(tmp_path) is True
+    with log.open("a") as fh:
+        fh.write("[2026-12-24 13:04:41] AppID 2183900 state changed : Fully Installed,\n")
+    assert steam.steam_says_running(tmp_path) is False
+    assert steam.steam_says_running(tmp_path, "999") is False      # a game Steam never mentioned
+
+
+def test_steam_url_carries_launch_options():
+    assert steam.steam_url("2183900", []) == "steam://rungameid/2183900"
+    url = steam.steam_url("2183900", ["--startup", "--set", "/Config/GameStorage/BufferWritePeriodSecs", "0.2"])
+    assert url == "steam://run/2183900//--startup%20--set%20%2FConfig%2FGameStorage%2FBufferWritePeriodSecs%200.2/"
+
+
+def test_home_follows_xdg_data_home(monkeypatch, tmp_path):
+    monkeypatch.delenv("OMEGA_LINUX_HOME", raising=False)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    assert runner.home() == tmp_path / "data" / "omega-linux"
+    monkeypatch.setenv("OMEGA_LINUX_HOME", str(tmp_path / "x"))
+    assert runner.home() == tmp_path / "x"

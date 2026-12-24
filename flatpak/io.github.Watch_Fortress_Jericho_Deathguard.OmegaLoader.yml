@@ -1,0 +1,78 @@
+# Flatpak of omega-linux: the Omega Loader (Kill Team Omega mod loader for Space Marine 2) on any Linux distribution.
+# Holds only omega-linux and the Python packages its window needs; each user picks their own Omega_Loader.exe on first run.
+# Build: flatpak run org.flatpak.Builder --user --force-clean --repo=repo build io.github.Watch_Fortress_Jericho_Deathguard.OmegaLoader.yml
+id: io.github.Watch_Fortress_Jericho_Deathguard.OmegaLoader
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: omega-loader
+finish-args:
+  - --share=network                 # Omega downloads and updates, Discord link, Omega Operations
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Steam, the game, its Proton prefix (saves) and the mods folder. Steam libraries elsewhere: flatpak override --filesystem=
+  - --filesystem=~/.local/share/Steam
+  - --filesystem=~/.steam:ro
+  - --filesystem=~/.var/app/com.valvesoftware.Steam
+  - --filesystem=/run/media
+  - --filesystem=/mnt
+  - --filesystem=xdg-download:ro    # where Omega_Loader.exe usually is
+  - --talk-name=org.freedesktop.Notifications
+  - --env=OMEGA_GUI=qt
+  # Chromium's own sandbox can't start inside Flatpak's; the page it shows is the loader's own.
+  - --env=QTWEBENGINE_DISABLE_SANDBOX=1
+modules:
+  # Qt's network module (which the loader's window loads) links to MIT Kerberos; the Freedesktop runtime doesn't ship it.
+  - name: krb5
+    subdir: src
+    config-opts: [--disable-static, --without-system-verto, --disable-rpath]
+    make-args: [WARN_CFLAGS=]          # krb5 turns some warnings into errors that newer compilers and glibc trip
+    build-options:
+      cflags: -std=gnu17
+    cleanup: [/bin, /sbin, /share/man, /share/examples, /include, /lib/pkgconfig, /var]
+    sources:
+      - type: archive
+        url: https://kerberos.org/dist/krb5/1.22/krb5-1.22.2.tar.gz
+        sha256: 3243ffbc8ea4d4ac22ddc7dd2a1dc54c57874c40648b60ff97009763554eaf13
+
+  - name: wl-clipboard
+    buildsystem: meson
+    config-opts: [-Dzshcompletiondir=no, -Dfishcompletiondir=no]
+    sources:
+      - type: git
+        url: https://github.com/bugaevc/wl-clipboard.git
+        tag: v2.2.1
+
+  - name: python-packages
+    buildsystem: simple
+    build-options:
+      build-args: [--share=network]
+    build-commands:
+      - pip3 install --prefix=/app --no-cache-dir --ignore-installed --no-warn-script-location
+          pywebview==6.2.1 qtpy==2.4.3 PyQt6==6.12.2 PyQt6-Qt6==6.12.1 PyQt6-sip==13.13.2
+          PyQt6-WebEngine==6.140.1 PyQt6-WebEngine-Qt6==6.140.1 bottle==0.13.5 proxy-tools==0.1.0
+          typing-extensions==4.16.0 packaging==26.4
+
+  - name: omega-linux
+    buildsystem: simple
+    sources:
+      - type: dir
+        path: ../omega_linux
+        dest: omega_linux
+      - type: file
+        path: omega-loader.sh
+      - type: file
+        path: io.github.Watch_Fortress_Jericho_Deathguard.OmegaLoader.desktop
+      - type: file
+        path: io.github.Watch_Fortress_Jericho_Deathguard.OmegaLoader.metainfo.xml
+      - type: file
+        path: io.github.Watch_Fortress_Jericho_Deathguard.OmegaLoader.svg
+    build-commands:
+      - mkdir -p /app/lib/omega-linux && cp -r omega_linux /app/lib/omega-linux/
+      - find /app/lib/omega-linux -name __pycache__ -prune -exec rm -rf {} +
+      - install -Dm755 omega-loader.sh /app/bin/omega-loader
+      - install -Dm644 io.github.Watch_Fortress_Jericho_Deathguard.OmegaLoader.desktop /app/share/applications/io.github.Watch_Fortress_Jericho_Deathguard.OmegaLoader.desktop
+      - install -Dm644 io.github.Watch_Fortress_Jericho_Deathguard.OmegaLoader.metainfo.xml /app/share/metainfo/io.github.Watch_Fortress_Jericho_Deathguard.OmegaLoader.metainfo.xml
+      - install -Dm644 io.github.Watch_Fortress_Jericho_Deathguard.OmegaLoader.svg /app/share/icons/hicolor/scalable/apps/io.github.Watch_Fortress_Jericho_Deathguard.OmegaLoader.svg

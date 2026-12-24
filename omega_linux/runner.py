@@ -19,7 +19,12 @@ from . import steam as steamfind
 
 
 def home() -> Path:
-    return Path(os.environ.get("OMEGA_LINUX_HOME") or Path.home() / ".local" / "share" / "omega-linux")
+    """$OMEGA_LINUX_HOME, else $XDG_DATA_HOME/omega-linux (~/.local/share/omega-linux; inside the Flatpak that is
+    ~/.var/app/<app id>/data/omega-linux)."""
+    if os.environ.get("OMEGA_LINUX_HOME"):
+        return Path(os.environ["OMEGA_LINUX_HOME"])
+    data = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(data) / "omega-linux"
 
 
 def bundle_dir() -> Path | None:

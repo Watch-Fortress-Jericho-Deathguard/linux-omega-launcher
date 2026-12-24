@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Omega Loader
+Comment=Kill Team Omega mod loader for Space Marine 2
+Exec=omega-loader
+Icon=io.github.Watch_Fortress_Jericho_Deathguard.OmegaLoader
+Terminal=false
+Categories=Game;
+StartupWMClass=Omega Loader
