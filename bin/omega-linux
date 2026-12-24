@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# omega-linux: sets up its own Python (the version the Omega Loader was built with) and runs the tool.
+# Needs uv (Fedora: sudo dnf install uv). See README.md.
+set -euo pipefail
+HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+OLH="${OMEGA_LINUX_HOME:-$HOME/.local/share/omega-linux}"
+VENV="$OLH/venv"
+export OMEGA_LINUX_SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
+
+if ! command -v uv >/dev/null 2>&1; then
+  echo "omega-linux needs uv to set up Python. On Fedora: sudo dnf install uv" >&2
+  exit 1
+fi
+
+# The Python the unpacked loader needs (its .pyc files only load on that version). 3.14 until a loader says otherwise.
+want="3.14"
+if [ -f "$OLH/bundles/current/BUNDLE_INFO.json" ]; then
+  got="$(sed -n 's/.*"python": *"\([0-9.]*\)".*/\1/p' "$OLH/bundles/current/BUNDLE_INFO.json")"
+  [ -n "$got" ] && want="$got"
+fi
+have=""
+[ -x "$VENV/bin/python" ] && have="$("$VENV/bin/python" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || true)"
+
+if [ "$have" != "$want" ]; then
+  echo "Setting up Python $want for the loader in $VENV ..." >&2
+  rm -rf "$VENV"
+  mkdir -p "$OLH"
+  uv venv -q --python "$want" "$VENV"
+  if uv pip install -q --python "$VENV/bin/python" pywebview PyGObject pycairo; then
+    echo gtk > "$OLH/gui"
+  else
+    echo "WebKitGTK bindings didn't build (see README: dnf install line). Using Qt for the window instead." >&2
+    uv pip install -q --python "$VENV/bin/python" "pywebview[qt]"
+    echo qt > "$OLH/gui"
+  fi
+fi
+
+PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}" exec "$VENV/bin/python" -m omega_linux "$@"
