@@ -35,8 +35,12 @@ Easy Anti-Cheat stays on: the game is launched by Steam exactly as on Windows, a
 2. Install what the loader's window and helpers need:
 
    ```bash
-   sudo dnf install uv gcc pkgconf-pkg-config glib2-devel gobject-introspection-devel cairo-devel cairo-gobject-devel webkit2gtk4.1 libnotify wl-clipboard xdg-utils
+   sudo dnf install uv python3.14 python3.14-devel gcc pkgconf-pkg-config glib2-devel gobject-introspection-devel cairo-devel cairo-gobject-devel webkit2gtk4.1 libnotify wl-clipboard xdg-utils
    ```
+
+   `python3.14` is needed because Fedora's `uv` doesn't download Python versions by itself, and Fedora's own Python
+   is newer than the 3.14 the loader was built with. `python3.14-devel` lets the GTK window bindings build; without it
+   the loader falls back to a Qt window.
 
 3. Get this repository and unpack your copy of the loader:
 
@@ -47,6 +51,8 @@ Easy Anti-Cheat stays on: the game is launched by Steam exactly as on Windows, a
    ```bash
    ~/omega-linux/bin/omega-linux install ~/Downloads/Omega_Loader.exe
    ```
+
+   Downloads may name the file `Omega Loader.exe` (with a space); use that name in quotes if so.
 
    The first run sets up Python 3.14 (the version the loader was built with) in `~/.local/share/omega-linux/venv`.
    Do this again whenever a new `Omega_Loader.exe` comes out.
